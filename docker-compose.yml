@@ -1,0 +1,78 @@
+# =============================================================================
+# DOCKER COMPOSE - CALCULADORA DISTRIBUÍDA COM JAVA RMI
+# =============================================================================
+# Este arquivo orquestra dois contêineres que se comunicam via RMI:
+#   - servidor: registra e executa os métodos remotos da calculadora
+#   - cliente:  localiza o servidor, envia os números e exibe os resultados
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # SERVIÇO: SERVIDOR RMI
+  # ---------------------------------------------------------------------------
+  servidor:
+    build:
+      context: .                    # Contexto de build é a raiz do projeto
+      dockerfile: servidor/Dockerfile  # Dockerfile específico do servidor
+
+    # Mapeia a porta 1099 do contêiner para a 1099 do host.
+    # Isso é necessário se você quiser testar o cliente rodando FORA do Docker
+    # (ex: java Cliente localhost). Para a comunicação entre contêineres,
+    # o mapeamento de porta não é necessário (eles usam a rede interna).
+    ports:
+      - "1099:1099"
+
+    # Conecta o servidor à rede virtual criada neste compose.
+    # Todos os serviços na mesma rede se enxergam pelo nome do serviço.
+    networks:
+      - rede-rmi
+
+  # ---------------------------------------------------------------------------
+  # SERVIÇO: CLIENTE RMI
+  # ---------------------------------------------------------------------------
+  cliente:
+    build:
+      context: .
+      dockerfile: cliente/Dockerfile
+
+    # depends_on garante que o Docker inicie o servidor ANTES do cliente.
+    # ATENÇÃO: depends_on espera o contêiner INICIAR, não o serviço RMI estar
+    # pronto. Por isso, o Cliente.java pode precisar de 1-2 segundos após o
+    # servidor subir. Se receber "Connection refused", veja a dica no README.
+    depends_on:
+      - servidor
+
+    # ==========================================================================
+    # CONFIGURAÇÃO DE INTERATIVIDADE — CRÍTICO PARA O Scanner(System.in)
+    # ==========================================================================
+    # stdin_open: true → equivale ao flag '-i' do 'docker run -i'
+    #   Mantém o canal de entrada (STDIN) aberto mesmo sem um terminal conectado.
+    #   Sem isso, o Scanner não recebe os números digitados e o programa trava.
+    #
+    # tty: true → equivale ao flag '-t' do 'docker run -t'
+    #   Aloca um pseudo-terminal (PTY) para o contêiner.
+    #   Sem isso, o prompt "Digite o primeiro número:" pode não aparecer.
+    # ==========================================================================
+    stdin_open: true
+    tty: true
+
+    networks:
+      - rede-rmi
+
+# =============================================================================
+# REDE VIRTUAL COMPARTILHADA
+# =============================================================================
+# Criamos uma rede bridge dedicada para os dois contêineres.
+# O driver "bridge" é o padrão do Docker para comunicação entre contêineres
+# no mesmo host. Ele cria um switch virtual onde:
+#   - Cada contêiner recebe um IP privado (ex: 172.20.0.2, 172.20.0.3)
+#   - O Docker atua como DNS interno: "servidor" resolve para o IP do contêiner
+#
+# Sem essa rede explícita, os contêineres usariam a rede default do Compose,
+# que também funcionaria, mas a rede nomeada é uma boa prática e deixa
+# a arquitetura mais clara e documentada.
+# =============================================================================
+networks:
+  rede-rmi:
+    driver: bridge
